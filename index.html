@@ -1868,8 +1868,72 @@ function getMonthRecords() {
       populateMasterDatalist();
       document.getElementById('reportMonth').value = currentMonthISO();
       switchTab('home');
-      if (cloudUrl) pullFromCloud();
-    });
-  </script>
+    if (!cloudUrl) pullFromCloud();
+
+  (function enableCardAndReportDates() {
+    const STORAGE_KEYS = ["pr_note_records_v1", "prNoteRecords", "records"];
+
+    function toYmd(v) {
+      if (!v) return "";
+      const s = String(v).trim();
+      const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+      if (m) return m[1];
+      const dmy = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
+      if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+      return "";
+    }
+
+    function pickRecordDate(r) {
+      return toYmd(r && (r.updatedAt || r.createdAt || r.signDate || r.date)) || "";
+    }
+
+    function patchCardsDom() {
+      let list = Array.isArray(window.records) ? window.records : [];
+      if (!list.length) {
+        for (const k of STORAGE_KEYS) {
+          try {
+            const parsed = JSON.parse(localStorage.getItem(k) || "null");
+            if (Array.isArray(parsed) && parsed.length) {
+              list = parsed;
+              break;
+            }
+            if (parsed && Array.isArray(parsed.records) && parsed.records.length) {
+              list = parsed.records;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+      if (!list.length) return;
+
+      const dates = list.map(pickRecordDate);
+      const placeholders = Array.from(document.querySelectorAll("*")).filter(el =>
+        el.children.length === 0 && /^[—–-]\s*$/.test((el.textContent || "").trim())
+      );
+      placeholders.forEach((el, idx) => {
+        const d = dates[idx] || dates[0] || "";
+        if (d) el.textContent = d;
+      });
+    }
+
+    if (typeof window.pullFromCloud === "function") {
+      const origPull = window.pullFromCloud;
+      window.pullFromCloud = async function (...args) {
+        const res = await origPull.apply(this, args);
+        setTimeout(patchCardsDom, 150);
+        return res;
+      };
+    }
+const obs = new MutationObserver(() => patchCardsDom());
+  obs.observe(document.body, { childList: true, subtree: true });
+  setTimeout(patchCardsDom, 300);
+})();
+});
+</script>
 </body>
+</html>
 </html>
